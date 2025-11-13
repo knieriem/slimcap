@@ -28,7 +28,10 @@ var (
 	ErrInvalidSocket = errors.New("invalid socket")
 
 	// ErrIgnoreVLANonVLANIface denotes an (invalid) attempt at ignoring VLAN packets on a VLAN interface
-	ErrIgnoreVLANonVLANIface = errors.New("cannot ignore VLAN packets on VLAN interface")
+	//
+	// Deprecated: This error is part of the [filter] package now, and may be returned
+	// by [filter.BPFFilter]. It is kept here to maintain compatibility.
+	ErrIgnoreVLANonVLANIface = filter.ErrIgnoreVLANonVLANIface
 )
 
 // FileDescriptor denotes a generic system level file descriptor (an int)
@@ -85,10 +88,10 @@ func (sd FileDescriptor) SetSocketOptions(iface *link.Link, snapLen int, promisc
 		return ErrInvalidSocket
 	}
 
-	// Prohibit ignoring VLAN traffic on VLAN tagged interfaces (as it does not make sense and implies conceptual non-understanding
-	// by the calling entity)
-	if iface.IsVLAN && ignoreVLANs {
-		return ErrIgnoreVLANonVLANIface
+	// Get baseline BPF filters to select only packets with a valid IP header and set the correct snaplen
+	bpfFilterFn, err := filter.BPFFilter(iface, filter.SnapLen(snapLen), filter.IgnoreVLANs(ignoreVLANs), filter.ExtraBPFInstructions(extraBPFInstr))
+	if err != nil {
+		return err
 	}
 
 	// Set TPacket version on socket to the configured version
@@ -110,11 +113,11 @@ func (sd FileDescriptor) SetSocketOptions(iface *link.Link, snapLen int, promisc
 		}
 	}
 
-	// Set baseline BPF filters to select only packets with a valid IP header and set the correct snaplen
-	if bpfFilterFn := filter.BPFFilter(iface.Type); bpfFilterFn != nil {
+	// Set baseline BPF filters
+	if bpfFilterFn != nil {
 		var (
 			p               unix.SockFprog
-			bfpInstructions = bpfFilterFn(snapLen, ignoreVLANs, extraBPFInstr...)
+			bfpInstructions = bpfFilterFn()
 		)
 		p.Len = uint16(len(bfpInstructions))
 		if p.Len != 0 {

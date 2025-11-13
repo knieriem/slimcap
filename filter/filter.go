@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/fako1024/gotools/link"
@@ -30,20 +31,48 @@ const (
 	pppTypeIPv6    = 0x57
 )
 
+var (
+	// ErrIgnoreVLANonVLANIface denotes an (invalid) attempt at ignoring VLAN packets on a VLAN interface
+	ErrIgnoreVLANonVLANIface = errors.New("cannot ignore VLAN packets on VLAN interface")
+)
+
+// BPFFilterOption denotes a functional option for the BPFFilter function
+type BPFFilterOption func(*bpfFilterOptions)
+
+type bpfFilterOptions struct {
+	snapLen     int
+	ignoreVLANs bool
+	extraInstr  []bpf.RawInstruction
+}
+
 // BPFFilter returns the link / interface specific raw BPF instructions to filter for valid packets only
-func BPFFilter(t link.Type) BPFFn {
+func BPFFilter(iface *link.Link, opts ...BPFFilterOption) (BPFFn, error) {
+	var bo bpfFilterOptions
+
+	for _, opt := range opts {
+		opt(&bo)
+	}
+	if iface.IsVLAN && bo.ignoreVLANs {
+		return nil, ErrIgnoreVLANonVLANIface
+	}
+	wrap := func(f func(snapLen int, ignoreVLANs bool, extraInstr ...bpf.RawInstruction) []bpf.RawInstruction) (BPFFn, error) {
+		return func() []bpf.RawInstruction {
+			return f(bo.snapLen, bo.ignoreVLANs, bo.extraInstr...)
+		}, nil
+	}
+	t := iface.Type
 	switch t {
 	case link.TypeEthernet:
-		return bpfInstructionsLinkTypeEther
+		return wrap(bpfInstructionsLinkTypeEther)
 	case link.TypeLoopback:
-		return bpfInstructionsLinkTypeLoopback
+		return wrap(bpfInstructionsLinkTypeLoopback)
 	case link.TypePPP,
 		link.TypeIP6IP6,
 		link.TypeGRE,
 		link.TypeGRE6,
 		link.TypeLinuxSLL2,
 		link.TypeNone:
-		return bpfInstructionsLinkTypeRaw
+		return wrap(bpfInstructionsLinkTypeRaw)
 	}
 
 	// Panic if unknown
@@ -52,7 +81,32 @@ func BPFFilter(t link.Type) BPFFn {
 
 // BPFFn denotes a generic BPF wrapper function that is used to provide link type
 // dependent filters
-type BPFFn func(int, bool, ...bpf.RawInstruction) []bpf.RawInstruction
+type BPFFn func() []bpf.RawInstruction
+
+// SnapLen set the max. number of bytes captured per packet
+func SnapLen(n int) BPFFilterOption {
+	return func(fo *bpfFilterOptions) {
+		if n == 0 {
+			n = defaultSnapLen
+		}
+		fo.snapLen = n
+	}
+}
+
+// IgnoreVLANs causes the capture to drop / ignore all VLAN tagged packets on BPF level
+func IgnoreVLANs(enable bool) BPFFilterOption {
+	return func(fo *bpfFilterOptions) {
+		fo.ignoreVLANs = enable
+	}
+}
+
+// ExtraBPFInstructions adds additional BPF instructions to the set of basic / existing ones
+// used on the capture
+func ExtraBPFInstructions(instr []bpf.RawInstruction) BPFFilterOption {
+	return func(fo *bpfFilterOptions) {
+		fo.extraInstr = instr
+	}
+}
 
 // LinkTypeLoopback
 // (ether proto 0x0800 || ether proto 0x86DD)
