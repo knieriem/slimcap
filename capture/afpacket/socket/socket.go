@@ -80,16 +80,38 @@ func (sd FileDescriptor) GetSocketStats() (ss TPacketStats, err error) {
 	return
 }
 
+// Option denotes a functional option for the Socket
+type Option func(*options)
+
+// options is an internal struct to hold the collected configuration
+type options struct {
+	filterOpts []filter.BPFFilterOption
+}
+
 // SetSocketOptions sets several socket options on the underlying file descriptor required
 // to perform AF_PACKET capture and retrieval of socket / traffic statistics
 func (sd FileDescriptor) SetSocketOptions(iface *link.Link, snapLen int, promisc, ignoreVLANs bool, extraBPFInstr ...bpf.RawInstruction) error {
+	return sd.SetSocketOptionsWith(iface, promisc,
+		BPFFilterOptions(filter.SnapLen(snapLen),
+			filter.IgnoreVLANs(ignoreVLANs),
+			filter.ExtraBPFInstructions(extraBPFInstr)))
+}
+
+// SetSocketOptions sets several socket options on the underlying file descriptor required
+// to perform AF_PACKET capture and retrieval of socket / traffic statistics
+func (sd FileDescriptor) SetSocketOptionsWith(iface *link.Link, promisc bool, opts ...Option) error {
+	var so options
+
+	for _, opt := range opts {
+		opt(&so)
+	}
 
 	if sd <= 0 {
 		return ErrInvalidSocket
 	}
 
 	// Get baseline BPF filters to select only packets with a valid IP header and set the correct snaplen
-	bpfFilterFn, err := filter.BPFFilter(iface, filter.SnapLen(snapLen), filter.IgnoreVLANs(ignoreVLANs), filter.ExtraBPFInstructions(extraBPFInstr))
+	bpfFilterFn, err := filter.BPFFilter(iface, so.filterOpts...)
 	if err != nil {
 		return err
 	}
@@ -131,6 +153,14 @@ func (sd FileDescriptor) SetSocketOptions(iface *link.Link, snapLen int, promisc
 	}
 
 	return nil
+}
+
+// BPFFilterOptions adds options to the list of BPFFilter options
+// used on the capture.
+func BPFFilterOptions(opts ...filter.BPFFilterOption) Option {
+	return func(so *options) {
+		so.filterOpts = append(so.filterOpts, opts...)
+	}
 }
 
 // SetupRingBuffer peforms a call via setsockopt() to prepare a mmmap'ed ring buffer
