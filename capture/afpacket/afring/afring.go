@@ -21,7 +21,7 @@ import (
 	"github.com/fako1024/slimcap/capture"
 	"github.com/fako1024/slimcap/capture/afpacket/socket"
 	"github.com/fako1024/slimcap/event"
-	"golang.org/x/net/bpf"
+	"github.com/fako1024/slimcap/filter"
 	"golang.org/x/sys/unix"
 )
 
@@ -37,11 +37,10 @@ type Source struct {
 	snapLen            int
 	blockSize, nBlocks int
 	isPromisc          bool
-	ignoreVLANs        bool
+	bpfOptions         []filter.BPFFilterOption
 	link               *link.Link
 
 	ipLayerOffsetNum uint32
-	extraBPFInstr    []bpf.RawInstruction
 
 	ringBuffer
 	sync.Mutex
@@ -99,7 +98,8 @@ func NewSourceFromLink(link *link.Link, options ...Option) (*Source, error) {
 	}
 
 	// Set socket options
-	if err := src.eventHandler.Fd.SetSocketOptions(link, src.snapLen, src.isPromisc, src.ignoreVLANs, src.extraBPFInstr...); err != nil {
+	src.bpfOptions = append(src.bpfOptions, filter.SnapLen(src.snapLen))
+	if err := src.eventHandler.Fd.SetSocketOptionsWith(link, src.isPromisc, socket.BPFFilterOptions(src.bpfOptions...)); err != nil {
 		return nil, fmt.Errorf("failed to set AF_PACKET socket options on %s: %w", link.Name, err)
 	}
 

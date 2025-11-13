@@ -34,16 +34,27 @@ func BufferSize(blockSize, nBlocks int) Option {
 }
 
 // IgnoreVLANs causes the capture to drop / ignore all VLAN tagged packets on BPF level
+//
+// Deprecated: Use [filter.IgnoreVLANs] with [BPFFilterOptions] instead.
 func IgnoreVLANs(enable bool) Option {
 	return func(s *Source) {
-		s.ignoreVLANs = enable
+		s.bpfOptions = append(s.bpfOptions, filter.IgnoreVLANs(enable))
 	}
 }
 
 // ExtraBPFInstructions adds additional BPF instructions to the set of basic / existing ones
 // used on the capture
+//
+// Deprecated: Use [filter.ExtraBPFInstructions] with [BPFFilterOptions] instead.
 func ExtraBPFInstructions(instr []bpf.RawInstruction) Option {
 	return func(s *Source) {
-		s.extraBPFInstr = instr
+		s.bpfOptions = append(s.bpfOptions, filter.ExtraBPFInstructions(instr))
+	}
+}
+
+// BPFFilterOptions adds [filter.BPFFilterOption] items to be used on the underlying socket
+func BPFFilterOptions(opts ...filter.BPFFilterOption) Option {
+	return func(s *Source) {
+		s.bpfOptions = append(s.bpfOptions, opts...)
 	}
 }
