@@ -43,6 +43,7 @@ type bpfFilterOptions struct {
 	snapLen     int
 	ignoreVLANs bool
 	extraInstr  []bpf.RawInstruction
+	customInstr []bpf.RawInstruction
 }
 
 // BPFFilter returns the link / interface specific raw BPF instructions to filter for valid packets only
@@ -51,6 +52,12 @@ func BPFFilter(iface *link.Link, opts ...BPFFilterOption) (BPFFn, error) {
 
 	for _, opt := range opts {
 		opt(&bo)
+	}
+	if bo.customInstr != nil {
+		// override link / interface specific BPF instructions
+		return func() []bpf.RawInstruction {
+			return bo.customInstr
+		}, nil
 	}
 	if iface.IsVLAN && bo.ignoreVLANs {
 		return nil, ErrIgnoreVLANonVLANIface
@@ -105,6 +112,18 @@ func IgnoreVLANs(enable bool) BPFFilterOption {
 func ExtraBPFInstructions(instr []bpf.RawInstruction) BPFFilterOption {
 	return func(fo *bpfFilterOptions) {
 		fo.extraInstr = instr
+	}
+}
+
+// OverrideLinkSpecificBPF overrides the set of link / interface specific
+// raw BPF instructions normally used on the capture
+// with a set of custom raw BPF instructions.
+//
+// Note that when using this option, SnapLen, IgnoreVLANS,
+// and ExtraBPFInstructions filter options will have no effect.
+func OverrideLinkSpecificBPF(instr []bpf.RawInstruction) BPFFilterOption {
+	return func(fo *bpfFilterOptions) {
+		fo.customInstr = instr
 	}
 }
 
